@@ -1,5 +1,5 @@
 Name:           prometheus-slurm-exporter
-Version:        1.53
+Version:        1.54
 Release:        1%{?dist}
 Summary:        Prometheus Exporter for Slurm
 

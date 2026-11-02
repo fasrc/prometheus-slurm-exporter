@@ -169,7 +169,7 @@ class SlurmPartStatusCollector(Collector):
         plmem[partition["PartitionName"]] = 0.0
         plgpu[partition["PartitionName"]] = 0
         pwaitave[partition["PartitionName"]] = 0.0
-        pwaitmin[partition["PartitionName"]] = 0.0
+        pwaitmin[partition["PartitionName"]] = "null"
         pwaitmax[partition["PartitionName"]] = 0.0
         pwaitm2[partition["PartitionName"]] = 0.0
         pwaitcnt[partition["PartitionName"]] = 0
@@ -298,7 +298,7 @@ class SlurmPartStatusCollector(Collector):
         #Also calculate wait times
         if "PENDING" in job["JobState"]:
           submit = int(time.mktime(time.strptime(job["SubmitTime"].strip(), stimepattern)))
-          wait = float(current-submit)
+          wait = max(float(current-submit),0)
 
           #Count array elements as jobs
           if "ArrayTaskId" in job:
@@ -347,7 +347,12 @@ class SlurmPartStatusCollector(Collector):
               
             # Wait time stats
             pwaitmax[part] = max(wait,pwaitmax[part])
-            pwaitmin[part] = min(wait,pwaitmin[part])
+
+            # Handles initial setting of minimum time
+            if pwaitmin[part] == "null":
+              pwaitmin[part] = wait
+            else:
+              pwaitmin[part] = min(wait,pwaitmin[part])
 
             # Calculate running averages for wait time
             for i in range(jobcnt):
@@ -471,7 +476,13 @@ class SlurmPartStatusCollector(Collector):
               submit = int(time.mktime(time.strptime(job["SubmitTime"].strip(), stimepattern)))
               wait = max(float(start-submit),0)
               pwaitmax[part] = max(wait,pwaitmax[part])
-              pwaitmin[part] = min(wait,pwaitmin[part])
+
+              # Handles setting of initial minimum time.
+              if pwaitmin[part] == "null":
+                pwaitmin[part] = wait
+              else:
+                pwaitmin[part] = min(wait,pwaitmin[part])
+
               pwaitcnt[part] = pwaitcnt[part]+1
               old_ave = pwaitave[part]
               pwaitave[part] += (wait-pwaitave[part])/float(pwaitcnt[part])
@@ -611,6 +622,10 @@ class SlurmPartStatusCollector(Collector):
     # Calculating standard deviation for wait times
     for part in pwaitcnt:
       pwaitm2[part]=math.sqrt(pwaitm2[part]/max(1.0,float(pwaitcnt[part])))
+
+      # Handles cases where no minimum time was found due to no jobs.
+      if pwaitmin[part] == "null":
+        pwaitmin[part] = 0.0
 
       try:
         for user in pwaitcntuser[part]:
