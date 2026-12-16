@@ -152,7 +152,7 @@ class SlurmJobNodeCollector(Collector):
         yield node_status
 
     def run_cmd(self, cmd):
-        result = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        result = subprocess.run(cmd, capture_output=True, text=True, errors='replace', check=True)
         return result.stdout.strip()
 
 if __name__ == "__main__":
