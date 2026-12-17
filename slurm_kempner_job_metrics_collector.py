@@ -32,7 +32,13 @@ from prometheus_client import start_http_server
 class SlurmJobNodeCollector(Collector):
     def __init__(self):
         # Fallback hardcoded list in case dynamic discovery fails
-        self.fallback_kempner_partitions = ['kempner', 'kempner_dev', 'kempner_h100', 'kempner_requeue']
+        self.fallback_kempner_partitions = [
+            'kempner', 'kempner_cpu', 'kempner_dev', 'kempner_eng', 'kempner_gpu_priority',
+            'kempner_h100', 'kempner_h100_priority', 'kempner_h100_priority2',
+            'kempner_h200', 'kempner_h200_priority',
+            'kempner_interactive', 'kempner_interactive_priority', 'kempner_priority',
+            'kempner_requeue', 'kempner_rtx', 'kempner_rtx_priority',
+        ]
 
     # Get all partitions with 'kempner'
     def get_kempner_partitions(self):
@@ -61,7 +67,7 @@ class SlurmJobNodeCollector(Collector):
         job_details = GaugeMetricFamily('slurm_job_details', 'Comprehensive SLURM job information from sacct', 
                                       labels=['job_id', 'job_id_raw', 'user', 'partition', 'account', 'state', 'tres_cpu', 'tres_mem', 'tres_gres', 'start_time', 'end_time', 'elapsed', 'alloc_tres', 'node_list', 'ncpus', 'req_cpus', 'submit', 'eligible', 'reason'])
         jobs_per_partition = GaugeMetricFamily('slurm_jobs_per_partition', 'Number of jobs per SLURM partition', labels=['partition'])
-        node_status = GaugeMetricFamily('slurm_node_status', 'SLURM node status (1=up, 0=down)', labels=['node', 'state'])
+        node_status = GaugeMetricFamily('slurm_node_status', 'SLURM node status (1=up, 0=down)', labels=['node', 'state', 'reason'])
 
         kempner_partitions = self.get_kempner_partitions()
 
@@ -123,16 +129,19 @@ class SlurmJobNodeCollector(Collector):
 
         # Set node status
         try:
-            sinfo_output = self.run_cmd(['timeout', '-s', '9', '60s', '/usr/bin/sinfo', 
-                                       '-Nh', '-o', '%N %T %R', 
+            # '|'-delimited because %E (reason) contains spaces. %E has no width
+            # so sinfo prints the full reason without truncation, and it is last
+            # so a '|' inside the reason text stays part of the reason.
+            sinfo_output = self.run_cmd(['timeout', '-s', '9', '60s', '/usr/bin/sinfo',
+                                       '-Nh', '-o', '%N|%T|%R|%E',
                                        '-p', kempner_partitions])
             for line in sinfo_output.splitlines():
-                parts = line.strip().split()
-                if len(parts) >= 3:
-                    node, state, partition = parts[0], parts[1], parts[2]
-                    
+                parts = line.strip().split('|', 3)
+                if len(parts) >= 4:
+                    node, state, partition, reason = parts[0], parts[1], parts[2], parts[3].strip()
+
                     value = 1 if state.upper() == "UP" else 0
-                    node_status.add_metric([node, state], value)
+                    node_status.add_metric([node, state, reason or "none"], value)
         except Exception as e:
             print(f"Error collecting node data: {e}")
 
@@ -143,7 +152,7 @@ class SlurmJobNodeCollector(Collector):
         yield node_status
 
     def run_cmd(self, cmd):
-        result = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        result = subprocess.run(cmd, capture_output=True, text=True, errors='replace', check=True)
         return result.stdout.strip()
 
 if __name__ == "__main__":
