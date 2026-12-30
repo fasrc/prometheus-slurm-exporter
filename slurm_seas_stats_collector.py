@@ -40,6 +40,8 @@ class SlurmSeasStatsCollector(Collector):
       jseas = 0
 
       for line in proc.stdout:
+        if not line.split():
+          continue
         (RestartCnt, PendingTime, Partition) = (" ".join(line.split())).split(" ")
 
         # Summing total number of Restarts and Pending time for later average
@@ -68,9 +70,11 @@ class SlurmSeasStatsCollector(Collector):
 
         jcnt = jcnt + 1
 
-      # Averaging Restart Count and Pending Time
-      rave = float(rtot)/float(jcnt)
-      pave = float(ptot)/float(jcnt)
+      # Averaging Restart Count and Pending Time. An idle queue has no
+      # jobs to average, so report 0 instead of dividing by zero and
+      # losing the whole scrape.
+      rave = float(rtot)/float(jcnt) if jcnt else 0.0
+      pave = float(ptot)/float(jcnt) if jcnt else 0.0
 
       seas.add_metric(["restartave"],rave)
       seas.add_metric(["pendingave"],pave)
